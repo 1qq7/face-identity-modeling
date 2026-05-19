@@ -185,9 +185,11 @@ class FaceIdentityManager:
                 # 更新Identity
                 self.identities[uuid].update_from_track(track, enable_feature_update=self.enable_feature_update)
 
-                # 通知memory_manager
+                # 通知memory_manager：记录出现次数；只在特征更新时同步特征
                 if self.memory_manager:
-                    self._update_memory_manager(uuid, track)
+                    self.memory_manager.recordFaceAppearance(uuid)
+                    if self.enable_feature_update:
+                        self._sync_features_to_memory(uuid)
 
         # 检查Candidate是否可以晋升为新Identity
         else:
@@ -204,13 +206,16 @@ class FaceIdentityManager:
             identity = self.identities[track.assigned_uuid]
             identity.last_seen_at = track.last_update_time
 
-            # 定期更新memory_manager
+            # 定期记录出现次数到memory_manager
             if self.memory_manager and len(track.observations) % 30 == 0:
-                self._update_memory_manager(track.assigned_uuid, track)
+                self.memory_manager.recordFaceAppearance(track.assigned_uuid)
 
             # 如果启用特征更新，定期更新特征
             if self.enable_feature_update and len(track.observations) % 50 == 0:
                 identity.update_from_track(track, enable_feature_update=True)
+                # 同步更新后的特征到memory_manager
+                if self.memory_manager:
+                    self._sync_features_to_memory(track.assigned_uuid)
 
     def _check_candidate_promotion(self, track: Track):
         """
@@ -321,8 +326,8 @@ class FaceIdentityManager:
             if track_id in self.beliefs:
                 del self.beliefs[track_id]
 
-    def _update_memory_manager(self, uuid: str, track: Track):
-        """更新memory_manager中的人脸特征"""
+    def _sync_features_to_memory(self, uuid: str):
+        """同步Identity的特征到memory_manager"""
         try:
             from memory_system.models import FaceVector
 
@@ -335,10 +340,9 @@ class FaceIdentityManager:
 
             # 更新到memory_manager
             self.memory_manager.updateFaceVectors(uuid, face_vectors)
-            self.memory_manager.recordFaceAppearance(uuid)
-            logger.debug(f"Updated memory for identity {uuid}")
+            logger.debug(f"Synced features to memory for identity {uuid}")
         except Exception as e:
-            logger.error(f"Failed to update memory manager: {e}")
+            logger.error(f"Failed to sync features to memory: {e}")
 
     def _create_identity_in_memory(self, uuid: str, identity: Identity):
         """在memory_manager中创建新Identity"""
